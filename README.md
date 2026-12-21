@@ -119,6 +119,23 @@ Nothing else connects them, so if you rename one, rename both.
 
 ---
 
+## Releasing
+
+Tag it and the workflow does the rest:
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+It refuses to run when the tag and `pyproject.toml` disagree — PyPI publishes
+the pyproject version, not the tag — and it installs the built wheel into a
+clean environment and uses it before publishing, so a package that builds but
+cannot be imported never reaches anyone.
+
+Publishing uses **Trusted Publishing**, so there is no API token in this
+repository and nothing to leak. One-time setup is in the comments at the top
+of `.github/workflows/publish.yml`.
+
 ## Status
 
 Early. The handshake, pairing, reconnection and widget updates are tested

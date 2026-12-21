@@ -1,0 +1,110 @@
+# Publishes the package to PyPI.
+#
+# WHY THIS EXISTS
+#   The Code Generator emits Python skeletons that begin `pip install
+#   hyperwisor`. Until that resolves, every one of them is an instruction
+#   that fails on the first line — the same gap the ESP-IDF target has while
+#   nikolaindustry/hyperwisor is missing from the ESP registry.
+#
+# SETUP (once, and there is no token to store)
+#   PyPI supports Trusted Publishing: GitHub proves the workflow's identity
+#   over OIDC, so nothing secret lives in this repository and nothing can
+#   leak from it.
+#
+#   At https://pypi.org/manage/account/publishing/ add a pending publisher:
+#     PyPI project name : hyperwisor
+#     Owner             : nikolaindustry
+#     Repository name   : hyperwisor-python
+#     Workflow name     : publish.yml
+#     Environment name  : pypi
+#
+#   Then create an Environment called `pypi` in this repository's settings.
+#   Nothing else. No API token, no secret.
+#
+#   If you would rather use a token, drop the `environment:` and `id-token`
+#   lines and give the publish step `password: ${{ secrets.PYPI_API_TOKEN }}`.
+#   Trusted Publishing is preferred because a token that is never created
+#   cannot be stolen.
+#
+# HOW IT RUNS
+#   On a pushed tag matching v*, and by hand from the Actions tab.
+#   PyPI publishes the version in pyproject.toml, not the tag, so the check
+#   below refuses a run where the two disagree — publishing 0.1.0 from a tag
+#   called v0.2.0 is the kind of thing nobody notices until someone pins the
+#   wrong code.
+
+name: Publish to PyPI
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Tag and pyproject must agree
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME#v}"
+          PROJ=$(python -c "import tomllib;print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+          echo "tag=$TAG pyproject=$PROJ"
+          if [ "$TAG" != "$PROJ" ]; then
+            echo "::error::Tag v$TAG does not match pyproject.toml version $PROJ."
+            echo "::error::PyPI publishes the pyproject version, so these must agree."
+            exit 1
+          fi
+
+      - name: Build
+        run: |
+          python -m pip install --upgrade build
+          python -m build
+
+      # Install the built wheel in a clean environment and use it. A package
+      # that builds but cannot be imported is the failure this catches, and
+      # it is the one that only shows up for the person who installs it.
+      - name: The wheel must actually work
+        run: |
+          set -euo pipefail
+          python -m venv /tmp/check
+          /tmp/check/bin/pip install --quiet dist/*.whl
+          /tmp/check/bin/python - <<'PY'
+          import base64, hyperwisor
+          print("version:", hyperwisor.__version__)
+          d = hyperwisor.Device(key_file="/tmp/check/k.pem", config_file="/tmp/check/c.json")
+          raw = base64.b64decode(d.public_key_b64())
+          assert len(raw) == 65 and raw[0] == 0x04, f"key is {len(raw)} bytes, not a raw P-256 point"
+
+          @d.command("PUMP")
+          def _pump(from_id, params):
+              pass
+          assert "PUMP" in d._handlers
+          print("import, key format and handler registration all fine")
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write          # this is what Trusted Publishing uses
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
