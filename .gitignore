@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+.venv/
+dist/
+build/
+*.egg-info/
+
+# A device's identity and its pairing state. The private key is the device:
+# whoever holds it IS that device, so it must never reach a repository.
+*.pem
+hyperwisor-device.json
