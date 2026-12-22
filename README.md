@@ -1,13 +1,22 @@
 # Hyperwisor for Python
 
-The Hyperwisor device client for things that are not an ESP32 — a Raspberry Pi,
-an industrial PC, a gateway.
+Connect a Raspberry Pi, an industrial PC or a gateway to the
+[Hyperwisor](https://www.hyperwisor.com) IoT platform in a few lines.
 
-It speaks the same **HSC v1** handshake as the
-[Arduino library](https://github.com/nikolaindustry/hyperwisor-iot-arduino-library)
-and the [ESP-IDF component](https://github.com/nikolaindustry/hyperwisor_esp_idf),
-so a Python device is a first-class device on the relay — not a bridge sitting
-in front of one.
+It speaks the same authenticated channel as the firmware libraries, so a Python
+device is a **first-class device** on the platform — not a bridge sitting in
+front of one. Same device list, same dashboards, same commands.
+
+### One platform, three clients
+
+| Your hardware | Use |
+| --- | --- |
+| ESP32, Arduino IDE | [hyperwisor-iot-arduino-library](https://github.com/nikolaindustry/hyperwisor-iot-arduino-library) |
+| ESP32, ESP-IDF | [nikolaindustry/hyperwisor](https://components.espressif.com/components/nikolaindustry/hyperwisor) |
+| Raspberry Pi, industrial PC, gateway | **this package** |
+
+All three speak HSC v1, so the relay cannot tell them apart. Mix them in one
+fleet.
 
 ```bash
 pip install hyperwisor
