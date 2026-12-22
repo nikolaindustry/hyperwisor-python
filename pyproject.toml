@@ -4,11 +4,11 @@ build-backend = "hatchling.build"
 
 [project]
 name = "hyperwisor"
-version = "0.1.0"
+version = "0.1.1"
 description = "Hyperwisor device client for Python — for a Raspberry Pi, an industrial PC or a gateway."
 readme = "README.md"
 requires-python = ">=3.9"
-license = { file = "LICENSE" }
+license = "Apache-2.0"
 authors = [{ name = "NIKOLAINDUSTRY", email = "support@nikolaindustry.com" }]
 keywords = ["iot", "hyperwisor", "raspberry-pi", "websocket", "ecdsa"]
 classifiers = [

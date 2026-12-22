@@ -84,6 +84,7 @@ class Device:
         self._key = self._load_or_create_key()
         self._handlers: Dict[str, Callable[[str, Dict[str, Any]], None]] = {}
         self._ws = None
+        self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._authenticated = False
 
     # ---- identity ----------------------------------------------------
@@ -160,14 +161,30 @@ class Device:
         await self._ws.send(json.dumps(obj))
 
     def update_widget(self, widget_id: str, value: Any) -> None:
-        """Report a value to the widget with this id on the dashboard."""
-        asyncio.get_event_loop().create_task(
-            self._send({
-                "type": "message",
-                "targetId": self.device_id,
-                "payload": {"widgetId": widget_id, "value": value},
-            })
-        )
+        """
+        Report a value to the widget with this id on the dashboard.
+
+        Safe to call from any thread, and safe to call before the device is
+        connected -- a reading taken while the link is down is dropped, not
+        queued. A value from thirty seconds ago is worse than no value: the
+        dashboard would show it as current.
+        """
+        frame = {
+            "type": "message",
+            "targetId": self.device_id,
+            "payload": {"widgetId": widget_id, "value": value},
+        }
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            return                      # not connected yet; nothing to do
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
+        if running is loop:
+            loop.create_task(self._send(frame))     # already on the loop
+        else:
+            asyncio.run_coroutine_threadsafe(self._send(frame), loop)
 
     # ---- the connection ----------------------------------------------
 
@@ -245,6 +262,11 @@ class Device:
                 self._ws = None
 
     async def _forever(self) -> None:
+        # Remember the loop so update_widget can be called from an ordinary
+        # thread. On a Pi the control loop is almost always a thread --
+        # reading a sensor is blocking work -- so that is the normal case,
+        # not an edge one.
+        self._loop = asyncio.get_running_loop()
         delay = 1.0
         while True:
             try:

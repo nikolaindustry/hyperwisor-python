@@ -29,4 +29,4 @@ __all__ = [
     "WINDOW_SECONDS",
     "MAX_ATTEMPTS",
 ]
-__version__ = "0.1.0"
+__version__ = "0.1.1"
