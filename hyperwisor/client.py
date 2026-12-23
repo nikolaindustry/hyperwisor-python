@@ -85,6 +85,11 @@ class Device:
         self._handlers: Dict[str, Callable[[str, Dict[str, Any]], None]] = {}
         self._ws = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        # The command being handled right now: its correlation id, who to
+        # answer, and the answer itself once a handler has given one.
+        self._reply_id: str = ""
+        self._reply_to: str = ""
+        self._reply: Optional[dict] = None
         self._authenticated = False
 
     # ---- identity ----------------------------------------------------
@@ -213,6 +218,75 @@ class Device:
         else:
             asyncio.run_coroutine_threadsafe(self._send(frame), loop)
 
+    # ---- answering a command -----------------------------------------
+    #
+    # This client answered nothing. A command arrived, the handler ran, and
+    # the platform learned whether the frame had been delivered -- never
+    # whether the machine did the thing. Survivable for a person, who can look
+    # at the pump. Not survivable for a rule, and the single reason an AI
+    # cannot operate this platform: an agent that cannot hear back is guessing
+    # about hardware.
+    #
+    # Contract: Hyperwisor-v4/docs/signals-v1-spec.md section 4.
+    #
+    # Call one of these from inside a command handler. If a handler calls
+    # none, the client acknowledges once the payload is processed, so silence
+    # is impossible -- including from a script that never thought about
+    # replying. That automatic answer is marked `auto`, because all it attests
+    # is that the device received the command and did not object, which is a
+    # different fact from the device reporting its state.
+    #
+    # The reply is recorded here and sent by the dispatcher once the handler
+    # returns. That makes "the first answer wins" exact, and keeps the send
+    # ordered after whatever the handler did to the hardware -- so a reply can
+    # never claim a state the device has not reached yet.
+
+    def reply_ok(self, state: Optional[dict] = None) -> None:
+        """
+        Done -- and, if you pass `state`, what the signals now read.
+
+            device.reply_ok({"pump": "ON"})
+
+        Spec R4: the reply carries resulting state, so the caller can verify
+        its own work rather than assume it.
+        """
+        body = {"result": "ok"}
+        if state:
+            body["state"] = state
+        self._record_reply(body)
+
+    def reply_error(self, code: str, reason: str) -> None:
+        """
+        Refused. `reason` is shown to a person, so write it for one:
+        "dry-run lock is set" beats "ERR_017".
+        """
+        self._record_reply({"result": "error", "code": code, "reason": reason})
+
+    def reply_accepted(self, handle: str, eta_s: int = 0) -> None:
+        """
+        Started, and it takes a while -- a tank fill, a firmware update.
+
+        Not optional politeness. Without it the caller sees a timeout, assumes
+        failure and retries, which on a pump means starting it twice.
+        """
+        body = {"result": "accepted", "handle": handle}
+        if eta_s:
+            body["eta_s"] = eta_s
+        self._record_reply(body)
+
+    @property
+    def reply_expected(self) -> bool:
+        """
+        Whether the command in hand asked to be answered. False for a caller
+        that set no id: there is nothing to correlate a reply with.
+        """
+        return bool(self._reply_id) and self._reply is None
+
+    def _record_reply(self, body: dict) -> None:
+        if not self._reply_id or self._reply is not None:
+            return                      # nothing to answer, or already answered
+        self._reply = body
+
     # ---- the connection ----------------------------------------------
 
     @property
@@ -266,6 +340,14 @@ class Device:
             return
 
         payload = msg.get("payload") or {}
+
+        # Who to answer, and what to call the answer. A caller that wants to
+        # hear back puts an id on the payload; one that does not gets the old
+        # silent behaviour, unchanged.
+        self._reply_id = str(payload.get("id") or "")
+        self._reply_to = msg.get("from", "")
+        self._reply = None
+
         for cmd in payload.get("commands") or []:
             fn = self._handlers.get(cmd.get("command"))
             if not fn:
@@ -274,7 +356,37 @@ class Device:
                 # The dashboard sends parameters as strings. Comparing one to a
                 # bool silently does nothing, which reads on screen as the
                 # control working and the device ignoring it.
-                fn(msg.get("from", ""), action.get("params") or {})
+                try:
+                    fn(msg.get("from", ""), action.get("params") or {})
+                except Exception as e:
+                    # A handler that raised did not do the thing, and the
+                    # caller is entitled to know that rather than wait out a
+                    # timeout and be left guessing. The message is the
+                    # exception's own, because a generic "handler failed"
+                    # tells a person nothing they can act on.
+                    print(f"[hsc] handler for {cmd.get('command')!r} raised: {e}")
+                    self._record_reply({
+                        "result": "error",
+                        "code": "handler_failed",
+                        "reason": str(e) or e.__class__.__name__,
+                    })
+
+        if self._reply_id:
+            # Spec R1: every command replies. A handler that answered has set
+            # self._reply; one that did not gets this, so a script that never
+            # thought about replying is still not silent. Marked `auto` so a
+            # caller can tell "the device confirmed, and here is the state"
+            # from "the device received it and did not object".
+            body = self._reply or {"result": "ok", "auto": True}
+            await self._send({
+                "type": "message",
+                "targetId": self._reply_to,
+                "payload": {"hyperwisor": "1", "id": self._reply_id, **body},
+            })
+
+        self._reply_id = ""
+        self._reply_to = ""
+        self._reply = None
 
     async def _once(self) -> None:
         async with websockets.connect(self.url, open_timeout=20) as ws:
