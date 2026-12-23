@@ -160,19 +160,46 @@ class Device:
             return
         await self._ws.send(json.dumps(obj))
 
-    def update_widget(self, widget_id: str, value: Any) -> None:
+    def report(self, key: str, value: Any) -> None:
         """
-        Report a value to the widget with this id on the dashboard.
+        Report one of this device's values to the platform.
+
+        `key` is a signal key -- what the product declares it measures or
+        controls. The platform matches it against the product's declared
+        signals to know whether this is a measurement, a state or a running
+        total, and therefore how to chart and aggregate it.
 
         Safe to call from any thread, and safe to call before the device is
-        connected -- a reading taken while the link is down is dropped, not
-        queued. A value from thirty seconds ago is worse than no value: the
-        dashboard would show it as current.
+        connected: a reading taken while the link is down is dropped, not
+        queued. A value from thirty seconds ago is worse than no value,
+        because it would be shown as current.
+
+            device.report("tank-level", 61.2)
+            device.report("pump", "ON")
         """
+        self._send_value(key, value)
+
+    def update_widget(self, widget_id: str, value: Any) -> None:
+        """
+        Report a value. Kept for compatibility -- prefer `report()`.
+
+        The name dates from when a value existed only because a dashboard
+        widget displayed it. A device on a factory floor with no dashboard
+        open is still reporting a reading, so the name says the wrong thing.
+        The wire format is identical and this will keep working; it is the
+        word that changed, not the behaviour.
+        """
+        self._send_value(widget_id, value)
+
+    def _send_value(self, key: str, value: Any) -> None:
+        """The one implementation behind both names, so they cannot drift."""
         frame = {
             "type": "message",
             "targetId": self.device_id,
-            "payload": {"widgetId": widget_id, "value": value},
+            # The wire key stays widgetId. Renaming it would break every
+            # device in the field and every reader on the platform,
+            # which is a high price for a nicer word.
+            "payload": {"widgetId": key, "value": value},
         }
         loop = self._loop
         if loop is None or loop.is_closed():

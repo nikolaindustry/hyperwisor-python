@@ -91,12 +91,12 @@ def word() -> str:
 
 def report() -> None:
     total = state["ran_today_s"] + (time.time() - state["started"] if state["started"] else 0)
-    device.update_widget(W_LEVEL, round(state["level"], 1))
-    device.update_widget(W_FLOW, round(state["flow"], 1))
-    device.update_widget(W_STATE, word())
-    device.update_widget(W_PUMP, "ON" if state["pump"] else "OFF")
-    device.update_widget(W_AUTO, "ON" if state["auto"] else "OFF")
-    device.update_widget(W_TODAY, f"{int(total // 60)} min")
+    device.report(W_LEVEL, round(state["level"], 1))
+    device.report(W_FLOW, round(state["flow"], 1))
+    device.report(W_STATE, word())
+    device.report(W_PUMP, "ON" if state["pump"] else "OFF")
+    device.report(W_AUTO, "ON" if state["auto"] else "OFF")
+    device.report(W_TODAY, f"{int(total // 60)} min")
 
 
 def control_loop() -> None:

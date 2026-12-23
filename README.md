@@ -34,7 +34,7 @@ def pump(from_id, params):
     # and the device ignoring it.
     on = str(params.get("state", "")).upper() == "ON"
     print("pump ->", "ON" if on else "OFF")
-    device.update_widget("pump", "ON" if on else "OFF")
+    device.report("pump", "ON" if on else "OFF")
 
 device.run()
 ```
@@ -99,13 +99,30 @@ These each cost real debugging on the other clients, so they are built in:
 
 ---
 
+## Reporting values
+
+```python
+device.report("tank-level", 61.2)
+device.report("pump", "ON")
+```
+
+The key is a **signal key** — what the product declares it measures or
+controls. The platform matches it against those declarations to know whether
+a value is a measurement, a state or a running total, and so how to chart it.
+
+`update_widget()` is the same call under its old name and will keep working.
+That name dates from when a value existed only because a dashboard widget
+showed it; a machine on a factory floor with no dashboard open is still
+reporting a reading. The wire format is identical — only the word changed.
+
 ## API
 
 | | |
 |---|---|
 | `Device(device_id=None, key_file=…, config_file=…)` | id is optional; it is learned at pairing |
 | `device.command(name)` | decorator registering a handler, called with `(from_id, params)` |
-| `device.update_widget(widget_id, value)` | report a value to a dashboard widget |
+| `device.report(key, value)` | report one of this device's values |
+| `device.update_widget(key, value)` | the old name for `report`. Still works, always will |
 | `device.public_key_b64()` | the public half, base64 **raw uncompressed P-256** (65 bytes, `0x04`) |
 | `device.paired` | whether this device knows who it is yet |
 | `device.pair(port=8080, window_seconds=600)` | open the pairing window and wait |
